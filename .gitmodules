@@ -1,0 +1,6 @@
+[submodule "pym_be"]
+	path = pym_be
+	url = https://github.com/SamuelYudiGunawan/pym-be.git
+[submodule "pym_fe"]
+	path = pym_fe
+	url = https://github.com/SamuelYudiGunawan/pym-fe.git
