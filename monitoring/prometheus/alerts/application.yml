@@ -1,0 +1,85 @@
+# Application Alert Rules for PourYourMind
+# =========================================
+
+groups:
+  - name: django_application_alerts
+    rules:
+      # High Request Latency Alert
+      - alert: HighRequestLatency
+        expr: |
+          histogram_quantile(0.95, 
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket[5m])) 
+            by (le, view, method)
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High request latency detected"
+          description: "95th percentile latency is above 2 seconds for {{ $labels.view }} ({{ $labels.method }})"
+
+      # High Error Rate Alert
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(django_http_responses_total_by_status_view_method_total{status=~"[45].."}[5m])) 
+          / sum(rate(django_http_responses_total_by_status_view_method_total[5m])) 
+          > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is above 5% (current: {{ $value | humanizePercentage }})"
+
+      # Application Down Alert
+      - alert: DjangoApplicationDown
+        expr: up{job="django-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Django application is down"
+          description: "The Django backend application has been unreachable for more than 1 minute"
+
+      # High Request Rate (potential DDoS or traffic spike)
+      - alert: HighRequestRate
+        expr: sum(rate(django_http_requests_total_by_method_total[1m])) > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High request rate detected"
+          description: "Request rate is above 100 req/s (current: {{ $value | humanize }} req/s)"
+
+      # Database Connection Issues
+      - alert: DatabaseConnectionPoolExhausted
+        expr: django_db_execute_total{connection="default"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No database queries detected"
+          description: "No database queries have been executed in the last 5 minutes"
+
+  - name: database_alerts
+    rules:
+      # PostgreSQL Down
+      - alert: PostgreSQLDown
+        expr: up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL database is down"
+          description: "PostgreSQL exporter cannot connect to the database"
+
+      # High Database Connections
+      - alert: HighDatabaseConnections
+        expr: pg_stat_activity_count > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High number of database connections"
+          description: "Database connections are above 80 (current: {{ $value }})"
+

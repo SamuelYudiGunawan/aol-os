@@ -1,0 +1,205 @@
+# Docker Compose for PourYourMind with Prometheus + Grafana Monitoring
+# ====================================================================
+# Version B: Multi-worker, Multi-thread Configuration
+# This is the optimized configuration for concurrent request handling
+#
+# Configuration:
+#   - Workers: 2 processes
+#   - Threads: 4 per worker (total: 8 concurrent requests)
+#   - Worker Class: gthread (thread-based workers)
+#
+# Usage:
+#   docker-compose -f docker-compose.monitoring.yml up -d
+#
+# Access Points:
+#   - Frontend: http://localhost:3000
+#   - Backend API: http://localhost:8000/api
+#   - Django Metrics: http://localhost:8000/metrics
+#   - Prometheus: http://localhost:9090
+#   - Grafana: http://localhost:3001 (admin/admin)
+#   - Node Exporter: http://localhost:9100/metrics
+#   - cAdvisor: http://localhost:8080
+
+services:
+  # ==================== APPLICATION STACK ====================
+  
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: pym-postgres
+    environment:
+      POSTGRES_DB: pym_db
+      POSTGRES_USER: pym_user
+      POSTGRES_PASSWORD: pym_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pym_user -d pym_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pym-network
+    restart: unless-stopped
+
+  # Django Backend with Prometheus metrics
+  # Version B: Multi-worker, Multi-thread Configuration
+  # - 2 worker processes for process-level parallelism
+  # - 4 threads per worker for thread-level concurrency
+  # - Total: 8 concurrent requests can be handled simultaneously
+  backend:
+    build:
+      context: ./pym_be
+      dockerfile: Dockerfile
+    container_name: pym-backend
+    environment:
+      - ENVIRONMENT=production
+      - DEBUG=False
+      - SECRET_KEY=local-dev-secret-key-change-in-production
+      - POSTGRES_DB=pym_db
+      - POSTGRES_USER=pym_user
+      - POSTGRES_PASSWORD=pym_password
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - FRONTEND_URL=http://localhost:3000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Version B: Multi-worker, multi-thread (optimized)
+    # This configuration handles multiple requests concurrently
+    command: >
+      sh -c "python manage.py migrate &&
+             gunicorn --bind 0.0.0.0:8000 --workers 2 --threads 4 --worker-class gthread --access-logfile - --error-logfile - pym_be.wsgi:application"
+    networks:
+      - pym-network
+    restart: unless-stopped
+
+  # SvelteKit Frontend
+  frontend:
+    build:
+      context: ./pym_fe
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:8000/api
+    container_name: pym-frontend
+    environment:
+      - PORT=3000
+      - HOST=0.0.0.0
+      - ORIGIN=http://localhost:3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - pym-network
+    restart: unless-stopped
+
+  # ==================== MONITORING STACK ====================
+
+  # Prometheus - Metrics collection and storage
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: pym-prometheus
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts:/etc/prometheus/alerts:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=15d'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    ports:
+      - "9090:9090"
+    networks:
+      - pym-network
+    restart: unless-stopped
+
+  # Grafana - Visualization and dashboards
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: pym-grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_HTTP_PORT=3001
+      - GF_INSTALL_PLUGINS=grafana-clock-panel,grafana-simple-json-datasource
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3001"
+    depends_on:
+      - prometheus
+    networks:
+      - pym-network
+    restart: unless-stopped
+
+  # Node Exporter - System metrics (CPU, Memory, Disk, Network)
+  node-exporter:
+    image: prom/node-exporter:v1.6.1
+    container_name: pym-node-exporter
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    ports:
+      - "9100:9100"
+    networks:
+      - pym-network
+    restart: unless-stopped
+
+  # PostgreSQL Exporter - Database metrics (Optional - uncomment if needed)
+  # postgres-exporter:
+  #   image: prometheuscommunity/postgres-exporter:v0.15.0
+  #   container_name: pym-postgres-exporter
+  #   environment:
+  #     DATA_SOURCE_NAME: "postgresql://pym_user:pym_password@postgres:5432/pym_db?sslmode=disable"
+  #   ports:
+  #     - "9187:9187"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   networks:
+  #     - pym-network
+  #   restart: unless-stopped
+
+  # cAdvisor - Container metrics
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.47.2
+    container_name: pym-cadvisor
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    ports:
+      - "8080:8080"
+    networks:
+      - pym-network
+    restart: unless-stopped
+
+networks:
+  pym-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:
+

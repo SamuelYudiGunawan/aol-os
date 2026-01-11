@@ -1,0 +1,157 @@
+# System Alert Rules (Node Exporter Metrics)
+# ==========================================
+
+groups:
+  - name: system_alerts
+    rules:
+      # High CPU Usage Alert
+      - alert: HighCPUUsage
+        expr: |
+          100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage detected"
+          description: "CPU usage is above 80% on {{ $labels.instance }} (current: {{ $value | humanize }}%)"
+
+      # Critical CPU Usage
+      - alert: CriticalCPUUsage
+        expr: |
+          100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical CPU usage detected"
+          description: "CPU usage is above 95% on {{ $labels.instance }} (current: {{ $value | humanize }}%)"
+
+      # High Memory Usage Alert
+      - alert: HighMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is above 80% on {{ $labels.instance }} (current: {{ $value | humanize }}%)"
+
+      # Critical Memory Usage
+      - alert: CriticalMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical memory usage detected"
+          description: "Memory usage is above 95% on {{ $labels.instance }} (current: {{ $value | humanize }}%)"
+
+      # High Disk Usage Alert
+      - alert: HighDiskUsage
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"})) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High disk usage detected"
+          description: "Disk usage is above 80% on {{ $labels.instance }} mountpoint {{ $labels.mountpoint }} (current: {{ $value | humanize }}%)"
+
+      # Critical Disk Usage
+      - alert: CriticalDiskUsage
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"})) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical disk usage - disk almost full!"
+          description: "Disk usage is above 95% on {{ $labels.instance }} mountpoint {{ $labels.mountpoint }} (current: {{ $value | humanize }}%)"
+
+      # Node Exporter Down
+      - alert: NodeExporterDown
+        expr: up{job="node-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node exporter is down"
+          description: "Node exporter on {{ $labels.instance }} has been down for more than 1 minute"
+
+      # High Network Traffic (Receive)
+      - alert: HighNetworkReceive
+        expr: |
+          rate(node_network_receive_bytes_total{device!~"lo|veth.*|docker.*|br-.*"}[5m]) / 1024 / 1024 > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High network receive traffic"
+          description: "Network receive rate is above 100 MB/s on {{ $labels.instance }} interface {{ $labels.device }}"
+
+      # High Network Traffic (Transmit)
+      - alert: HighNetworkTransmit
+        expr: |
+          rate(node_network_transmit_bytes_total{device!~"lo|veth.*|docker.*|br-.*"}[5m]) / 1024 / 1024 > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High network transmit traffic"
+          description: "Network transmit rate is above 100 MB/s on {{ $labels.instance }} interface {{ $labels.device }}"
+
+      # High Load Average
+      - alert: HighLoadAverage
+        expr: node_load15 > 4
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High system load average"
+          description: "15-minute load average is above 4 on {{ $labels.instance }} (current: {{ $value | humanize }})"
+
+  - name: container_alerts
+    rules:
+      # Container CPU Usage High
+      - alert: ContainerHighCPU
+        expr: |
+          sum(rate(container_cpu_usage_seconds_total{name!=""}[5m])) by (name) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container CPU usage high"
+          description: "Container {{ $labels.name }} CPU usage is above 80% (current: {{ $value | humanize }}%)"
+
+      # Container Memory Usage High
+      - alert: ContainerHighMemory
+        expr: |
+          (container_memory_usage_bytes{name!=""} / container_spec_memory_limit_bytes{name!=""}) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container memory usage high"
+          description: "Container {{ $labels.name }} memory usage is above 80% of limit (current: {{ $value | humanize }}%)"
+
+      # Container Restarting
+      - alert: ContainerRestarting
+        expr: |
+          increase(container_last_seen{name!=""}[10m]) > 2
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container restarting frequently"
+          description: "Container {{ $labels.name }} has restarted more than 2 times in the last 10 minutes"
+
+
+
+
+
+
+
+
+
